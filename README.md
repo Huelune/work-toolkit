@@ -44,6 +44,15 @@ python tools/merge_csv.py CSV폴더 --test-once   # 파일명을 파일의 첫 �
 폴더 안의 CSV를 테스트 케이스 1개당 1줄인 `result.csv` 하나로 합칩니다. 줄마다 input·expect·output 신호가 한 칸씩 들어갑니다.
 → [자세히](docs/merge_csv.md)
 
+### 테스트 CSV에서 쓴 변수 정리 — csv_vars
+
+```bash
+python tools/csv_vars.py CSV폴더
+```
+
+폴더 안의 CSV에서 한 번이라도 값이 적힌 변수를 모아 `vars.csv`로 정리합니다 (섹션, 변수, 사용 파일 수, 사용 케이스 수).
+→ [자세히](docs/csv_vars.md)
+
 ### 이미지 글자를 텍스트로 — img_text
 
 ```bash

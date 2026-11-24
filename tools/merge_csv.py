@@ -65,6 +65,8 @@ def map_sections(header):
                 name_col = i          # 첫 마커(<input>) 열 = 테스트명
         elif cell and section:
             colmap[i] = (section, cell)
+    if name_col is None:              # 같은 폴더의 result.csv·vars.csv 같은 다른 CSV를 걸러낸다
+        raise ValueError("테스트 CSV 형식이 아님 (3행에 <섹션> 없음)")
     return colmap, name_col
 
 

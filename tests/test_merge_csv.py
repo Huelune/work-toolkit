@@ -54,8 +54,10 @@ class MergeCsvTest(unittest.TestCase):
             d = Path(tmp)
             (d / "secret_case.csv").write_text(SAMPLE, encoding="cp949")
             (d / "drm.csv").write_bytes(b"SCDSA\x00\x01")
+            (d / "vars.csv").write_text("h,h\n1,2\n3,4\n5,6\n", encoding="utf-8")   # 다른 도구의 결과
             r = run(d, "--sum", "a", "--test-once")
             self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("형식이 아님", r.stdout)
             self.assertNotIn("secret", r.stdout)          # 화면에 파일 이름이 찍히지 않음
             self.assertIn("파일 1개, 3줄", r.stdout)
             self.assertIn("DRM", r.stdout)
