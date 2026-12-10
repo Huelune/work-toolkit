@@ -70,6 +70,31 @@ class MergeCsvTest(unittest.TestCase):
             self.assertEqual(rows[2], ["", "2", "second", "a : 3\nb : 2", "a : 9", "", ""])
             self.assertEqual(rows[3], ["", "3", "third", "a : L1\nL2", "", "", ""])  # 셀 안 줄바꿈 유지
 
+    def test_by_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            for name in ("secret_a", "secret_b"):
+                (d / name).mkdir()
+                (d / name / "case.csv").write_text(SAMPLE, encoding="cp949")
+            (d / "empty").mkdir()                                       # 테스트 CSV가 없는 폴더
+            (d / "top.csv").write_text(SAMPLE, encoding="cp949")        # 입력 폴더 바로 안의 CSV는 안 읽음
+            (d / "secret_b.csv").write_text(SAMPLE, encoding="cp949")   # 같은 이름의 입력 파일 → 덮어쓰지 않음
+            for _ in range(2):                                          # 두 번째는 지난 결과를 덮어씀
+                r = run(d, "--by-folder")
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertNotIn("secret", r.stdout)                    # 화면에 폴더 이름이 찍히지 않음
+                self.assertIn("파일 1개, 3줄", r.stdout)
+                self.assertIn("결과 파일이 아님 → 옮기거나 이름을 바꾼 뒤 다시 실행: 1개", r.stdout)
+                self.assertIn("테스트 CSV가 없는 폴더: 1개", r.stdout)
+                self.assertIn("폴더별 csv 1개", r.stdout)
+            with (d / "secret_a.csv").open(encoding="utf-8-sig", newline="") as f:
+                rows = list(csv.reader(f))
+            self.assertEqual(rows[1], ["case", "1", "first", "a : 1", "a : 9", "a : 0\nx : 5"])
+            self.assertEqual(len(rows), 4)
+            self.assertEqual((d / "secret_b.csv").read_text(encoding="cp949"), SAMPLE)
+            self.assertFalse((d / "empty.csv").exists())
+            self.assertFalse((d / "result.csv").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,8 +17,10 @@
   --sum a          input 섹션의 a를 파일마다 더함
   --sum output:a   다른 섹션은 '섹션:신호'
   --test-once      파일명(test 칸)을 그 파일의 첫 줄에만 적음
+  --by-folder      입력폴더 바로 아래 폴더마다 따로 합쳐 <폴더명>.csv로 저장 (출력파일 자리는 저장 폴더)
 """
 import argparse
+import codecs
 import csv
 import io
 from collections import Counter
@@ -104,43 +106,68 @@ def parse_file(path: Path, sum_signals=(), test_once=False):
     return out, bad
 
 
+def is_other_file(path: Path):
+    """이미 있는데 이 도구의 결과가 아닌 파일 → 덮어쓰면 입력 데이터가 사라진다"""
+    return path.exists() and not path.read_bytes().removeprefix(codecs.BOM_UTF8).startswith(b"test,tc,")
+
+
 def main():
     ap = argparse.ArgumentParser(description="폴더 안의 테스트 CSV를 result.csv 하나로 합칩니다.")
     ap.add_argument("in_dir", nargs="?", default=".", type=Path, help="CSV 폴더")
-    ap.add_argument("out", nargs="?", type=Path, help="출력 파일 (기본: 입력폴더/result.csv)")
+    ap.add_argument("out", nargs="?", type=Path,
+                    help="출력 파일 (기본: 입력폴더/result.csv). --by-folder면 저장 폴더 (기본: 입력폴더)")
     ap.add_argument("--sum", action="append", default=[], metavar="[섹션:]신호",
                     help="파일마다 합계를 낼 신호. 섹션을 빼면 input. 여러 번 쓸 수 있음")
     ap.add_argument("--test-once", action="store_true", help="파일명(test 칸)을 그 파일의 첫 줄에만 적음")
+    ap.add_argument("--by-folder", action="store_true",
+                    help="입력폴더 바로 아래 폴더마다 따로 합쳐 <폴더명>.csv로 저장")
     args = ap.parse_args()
     in_dir = args.in_dir
-    out_path = args.out or in_dir / "result.csv"
+    if args.by_folder:
+        out_dir = args.out or in_dir
+        jobs = [(d, out_dir / f"{d.name}.csv") for d in sorted(in_dir.iterdir()) if d.is_dir()]
+    else:
+        jobs = [(in_dir, args.out or in_dir / "result.csv")]
     # "a" → ("input", "a"), "output:a" → ("output", "a")
     sum_signals = [(sec.lower() or "input", sig) for sec, _, sig in (s.rpartition(":") for s in args.sum)]
 
-    # 화면에는 개수와 이유만 찍는다 (파일 이름·경로는 찍지 않음)
-    result, read, skipped, not_number = [], 0, Counter(), 0
-    for path in sorted(in_dir.glob("*.csv")):
-        if path.resolve() == out_path.resolve():
+    # 화면에는 개수와 이유만 찍는다 (파일·폴더 이름과 경로는 찍지 않음)
+    read, lines, written, skipped, not_number = 0, 0, [], Counter(), 0
+    for folder, out_path in jobs:
+        if is_other_file(out_path):
+            skipped["저장할 이름의 파일이 결과 파일이 아님 → 옮기거나 이름을 바꾼 뒤 다시 실행"] += 1
             continue
-        try:
-            rows, bad = parse_file(path, sum_signals, args.test_once)
-        except ValueError as e:
-            skipped[str(e)] += 1
+        result, n = [], 0
+        for path in sorted(folder.glob("*.csv")):
+            if path.resolve() == out_path.resolve():
+                continue
+            try:
+                rows, bad = parse_file(path, sum_signals, args.test_once)
+            except ValueError as e:
+                skipped[str(e)] += 1
+                continue
+            result.extend(rows)
+            not_number += bad
+            n += 1
+        if args.by_folder and not n:
+            skipped["테스트 CSV가 없는 폴더"] += 1
             continue
-        result.extend(rows)
-        not_number += bad
-        read += 1
-
-    with out_path.open("w", newline="", encoding=OUT_ENCODING) as f:
-        w = csv.writer(f)
-        w.writerow(OUT_HEADER + [f"{sig} 합" for _, sig in sum_signals])
-        w.writerows(result)
-    print(f"읽음: 파일 {read}개, {len(result)}줄")
+        with out_path.open("w", newline="", encoding=OUT_ENCODING) as f:
+            w = csv.writer(f)
+            w.writerow(OUT_HEADER + [f"{sig} 합" for _, sig in sum_signals])
+            w.writerows(result)
+        read += n
+        lines += len(result)
+        written.append(out_path.name)
+    print(f"읽음: 파일 {read}개, {lines}줄")
     for reason, n in skipped.items():
         print(f"[건너뜀] {reason}: {n}개")
     if not_number:
         print(f"[합계 제외] 숫자가 아닌 값: {not_number}개")
-    print(f"완료 → {out_path.name}")
+    if args.by_folder:
+        print(f"완료 → 폴더별 csv {len(written)}개")
+    elif written:
+        print(f"완료 → {written[0]}")
 
 
 if __name__ == "__main__":
