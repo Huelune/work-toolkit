@@ -110,88 +110,235 @@ def summarize(out, err):
     return f"{out.strip()}\n[오류] 예상하지 못한 오류 ({kind}) → 자세한 내용은 %TEMP%\\{ERROR_LOG}".strip()
 
 
+# 색: 업무용이라 절제한다. 파랑은 실행 버튼·선택·포커스에만 쓴다
+FONT = "맑은 고딕"
+INK, BODY, SUB, MUTED = "#101828", "#344054", "#475467", "#667085"
+SURFACE, LINE, LOG_BG, LOG_LINE = "#FFFFFF", "#D0D5DD", "#F7F8FA", "#EAECF0"
+SIDE, SIDE_HOVER, SIDE_SEL, SIDE_TEXT = "#1E2533", "#283142", "#36425C", "#C5CCD8"
+ACCENT, ACCENT_HOVER, ACCENT_DOWN, ACCENT_OFF = "#2563EB", "#1D4ED8", "#1E40AF", "#A9C1F5"
+STATUS = {  # 상태: (색, 제목)
+    "run": (SUB, "실행 중…"), "ok": ("#067647", "완료"), "warn": ("#B54708", "완료 · 확인할 것이 있음"),
+    "error": ("#B42318", "실패"), "input": ("#B54708", "입력 확인"),
+}
+HINT = "칸을 채우고 [실행]을 누르면 결과가 여기에 나옵니다."
+
+
+def status_of(out, err):
+    """도구 출력 → 'ok' / 'warn'(건너뛴 것 있음) / 'error'"""
+    if err.strip() or "오류]" in out or "[실패]" in out:   # 도구가 멈추며 남긴 말은 오류 출력으로 온다
+        return "error"
+    return "warn" if "[건너뜀]" in out or "[합계 제외]" in out else "ok"
+
+
 def build(root):
     import tkinter as tk
     from tkinter import filedialog, font, ttk
 
+    scale = root.winfo_fpixels("1i") / 96   # 화면 배율(100%면 1). 픽셀 여백도 배율에 맞춘다
+
+    def px(n):
+        return round(n * scale)
+
     root.title("업무 도구 모음")
-    root.geometry("900x600")
+    root.geometry(f"{px(980)}x{min(px(700), root.winfo_screenheight() - px(80))}")
+    root.minsize(px(820), px(520))
+    root.configure(bg=SURFACE)
+    icon = tk.PhotoImage(width=32, height=32)   # tk 기본 깃털 아이콘 대신
+    icon.put(ACCENT, to=(0, 0, 32, 32))
+    for y in (9, 15, 21):
+        icon.put("#FFFFFF", to=(8, y, 24, y + 3))
+    root.iconphoto(True, icon)
+    root.icon = icon                             # 파이썬 쪽 참조가 없으면 그림이 지워진다
     for name in ("TkDefaultFont", "TkTextFont"):
-        font.nametofont(name).configure(family="맑은 고딕", size=10)
+        font.nametofont(name).configure(family=FONT, size=10)
+
+    st = ttk.Style(root)
+    st.theme_use("clam")                         # 기본(vista) 테마는 색과 테두리를 바꿀 수 없다
+
+    def flat(pairs):                             # 입체 테두리 없이 한 색으로
+        return {"background": pairs, "lightcolor": pairs, "darkcolor": pairs}
+
+    st.configure(".", background=SURFACE, foreground=BODY, font=(FONT, 10), bordercolor=LINE,
+                 lightcolor=SURFACE, darkcolor=SURFACE, troughcolor=LOG_BG, focuscolor=ACCENT)
+    st.configure("Title.TLabel", foreground=INK, font=(FONT, 15, "bold"))
+    st.configure("Desc.TLabel", foreground=SUB)
+    st.configure("Help.TLabel", foreground=MUTED, font=(FONT, 9))
+    st.configure("Status.TLabel", font=(FONT, 10, "bold"))
+    st.configure("TEntry", fieldbackground=SURFACE, padding=(px(8), px(5)), insertcolor=INK)
+    st.map("TEntry", bordercolor=[("focus", ACCENT)], lightcolor=[("focus", ACCENT)], darkcolor=[("focus", ACCENT)])
+    st.configure("TButton", padding=(px(14), px(6)))
+    st.map("TButton", foreground=[("disabled", "#98A2B3")], bordercolor=[("focus", ACCENT)],
+           **flat([("disabled", SURFACE), ("pressed", "#EAECF0"), ("active", "#F2F4F7")]))
+    st.configure("Primary.TButton", foreground="#FFFFFF", bordercolor=ACCENT, font=(FONT, 10, "bold"),
+                 padding=(px(30), px(8)), **{k: ACCENT for k in ("background", "lightcolor", "darkcolor")})
+    states = [("disabled", ACCENT_OFF), ("pressed", ACCENT_DOWN), ("active", ACCENT_HOVER)]
+    st.map("Primary.TButton", foreground=[("disabled", "#FFFFFF")],
+           bordercolor=states + [("focus", ACCENT_DOWN)], **flat(states))
+    def box(fill, border, mark=False):        # clam은 켜진 칸에 ×를 그려 '꺼짐'처럼 보여서 ✓ 상자를 직접 그린다
+        n, gap = px(16), px(9)
+        img = tk.PhotoImage(width=n + gap, height=n)   # 오른쪽 gap은 투명 = 글자와의 간격
+        img.put(border, to=(0, 0, n, n))
+        img.put(fill, to=(1, 1, n - 1, n - 1))
+        if mark:
+            t = max(2, px(2))
+            short = [(n * 0.22 + k, n * 0.48 + k) for k in range(round(n * 0.22))]
+            long_ = [(n * 0.44 + k, n * 0.70 - k) for k in range(round(n * 0.36))]
+            for x, y in short + long_:
+                img.put("#FFFFFF", to=(int(x), int(y), int(x) + t, int(y) + t))
+        root.images.append(img)
+        return img
+
+    root.images = []
+    st.element_create("Box.indicator", "image", box(SURFACE, LINE),
+                      ("selected", box(ACCENT, ACCENT, True)), ("active", box("#F2F4F7", MUTED)))
+    st.layout("TCheckbutton", [("Checkbutton.padding", {"sticky": "nswe", "children": [
+        ("Box.indicator", {"side": "left", "sticky": ""}),
+        ("Checkbutton.focus", {"side": "left", "sticky": "w", "children": [("Checkbutton.label", {"sticky": "nswe"})]}),
+    ]})])
+    st.configure("TCheckbutton", padding=(0, px(3)))
+    st.map("TCheckbutton", background=[("active", SURFACE)])
+    st.configure("Vertical.TScrollbar", troughcolor=LOG_BG, bordercolor=LOG_BG, arrowcolor=MUTED,
+                 arrowsize=px(12), **{k: "#E4E7EC" for k in ("background", "lightcolor", "darkcolor")})
+    st.map("Vertical.TScrollbar", **flat([("active", LINE)]))
+
     root.columnconfigure(1, weight=1)
-    root.rowconfigure(2, weight=1)
+    root.rowconfigure(0, weight=1)
 
-    lb = tk.Listbox(root, exportselection=False, width=22, activestyle="none", font=("맑은 고딕", 11))
+    # ---- 왼쪽 메뉴
+    side = tk.Frame(root, bg=SIDE, width=px(220))
+    side.grid(row=0, column=0, sticky="ns")
+    side.pack_propagate(False)
+    tk.Label(side, text="업무 도구 모음", bg=SIDE, fg="#FFFFFF", font=(FONT, 12, "bold"), anchor="w").pack(
+        fill="x", padx=px(22), pady=(px(24), px(18)))
+    items = []
     for name, *_ in TOOLS:
-        lb.insert("end", name)
-    lb.grid(row=0, column=0, rowspan=3, sticky="ns", padx=(10, 0), pady=10)
+        it = tk.Label(side, text=name, bg=SIDE, fg=SIDE_TEXT, font=(FONT, 10), anchor="w", padx=px(12),
+                      pady=px(9), takefocus=1, highlightthickness=1, highlightbackground=SIDE, highlightcolor=ACCENT)
+        it.pack(fill="x", padx=px(10), pady=(0, px(2)))
+        items.append(it)
 
-    box = ttk.Frame(root, padding=(14, 10, 10, 0))
-    box.grid(row=0, column=1, sticky="nsew")
-    box.columnconfigure(0, weight=1)
+    # ---- 오른쪽: 입력 칸 → 실행 버튼 → 상태 → 결과
+    main = ttk.Frame(root, padding=(px(36), px(28), px(30), px(24)))
+    main.grid(row=0, column=1, sticky="nsew")
+    main.columnconfigure(0, weight=1)
+    main.rowconfigure(3, weight=1)
 
     def browse(var, kind):
         p = filedialog.askdirectory() if kind == "dir" else filedialog.askopenfilename()
         if p:
             var.set(str(Path(p)))   # 윈도 모양(\) 경로로
 
-    panels, values = [], []
+    panels, values, inputs = [], [], []
     for name, script, desc, fields in TOOLS:
-        f = ttk.Frame(box)
+        f = ttk.Frame(main)
         f.grid(row=0, column=0, sticky="nsew")
+        f.grid_remove()             # 자리만 기억해 두고, 고른 도구만 보인다
         f.columnconfigure(1, weight=1)
-        ttk.Label(f, text=name, font=("맑은 고딕", 13, "bold")).grid(row=0, column=0, columnspan=4, sticky="w")
-        ttk.Label(f, text=desc, wraplength=600).grid(row=1, column=0, columnspan=4, sticky="w", pady=(2, 10))
-        vs, r = [], 1
+        ttk.Label(f, text=name, style="Title.TLabel").grid(row=0, column=0, columnspan=4, sticky="w")
+        ttk.Label(f, text=desc, style="Desc.TLabel", wraplength=px(640)).grid(
+            row=1, column=0, columnspan=4, sticky="w", pady=(px(4), px(22)))
+        vs, ws, r = [], [], 1
         for kind, label, *rest in fields:
             r += 1
             if kind == "check":
                 v = tk.BooleanVar()
-                ttk.Checkbutton(f, text=label, variable=v).grid(row=r, column=0, columnspan=4, sticky="w", pady=2)
+                w = ttk.Checkbutton(f, text=label, variable=v)
+                w.grid(row=r, column=0, columnspan=4, sticky="w", pady=px(2))
             else:
                 v = tk.StringVar()
-                ttk.Label(f, text=label).grid(row=r, column=0, sticky="w", padx=(0, 10))
-                ttk.Entry(f, textvariable=v).grid(row=r, column=1, sticky="ew", pady=3)
+                ttk.Label(f, text=label).grid(row=r, column=0, sticky="w", padx=(0, px(18)))
+                w = ttk.Entry(f, textvariable=v)
+                w.grid(row=r, column=1, sticky="ew", pady=px(4))
                 for c, (text, k) in enumerate(BROWSE.get(kind, []), 2):
-                    ttk.Button(f, text=text, width=7, command=lambda v=v, k=k: browse(v, k)).grid(
-                        row=r, column=c, padx=(4, 0))
+                    ttk.Button(f, text=text, command=lambda v=v, k=k: browse(v, k)).grid(
+                        row=r, column=c, padx=(px(6), 0))
                 if len(rest) > 1:   # 도움말은 입력 칸 바로 아래
                     r += 1
-                    ttk.Label(f, text=rest[1], foreground="gray").grid(row=r, column=1, columnspan=3, sticky="nw")
+                    ttk.Label(f, text=rest[1], style="Help.TLabel").grid(
+                        row=r, column=1, columnspan=3, sticky="nw", pady=(0, px(6)))
             vs.append(v)
+            ws.append(w)
         panels.append(f)
         values.append(vs)
+        inputs.append(ws)
 
-    bar = ttk.Frame(root, padding=(14, 8, 10, 4))
-    bar.grid(row=1, column=1, sticky="ew")
-    run_btn = ttk.Button(bar, text="실행")
+    bar = ttk.Frame(main)
+    bar.grid(row=1, column=0, sticky="ew", pady=(px(24), px(22)))
+    run_btn = ttk.Button(bar, text="실행", style="Primary.TButton")
     open_btn = ttk.Button(bar, text="결과 폴더 열기", state="disabled")
     run_btn.pack(side="left")
-    open_btn.pack(side="left", padx=6)
+    open_btn.pack(side="left", padx=(px(8), 0))
 
-    out = tk.Text(root, height=12, wrap="word", state="disabled", font=("맑은 고딕", 10))
-    out.grid(row=2, column=1, sticky="nsew", padx=(14, 0), pady=(0, 10))
-    sb = ttk.Scrollbar(root, command=out.yview)
-    sb.grid(row=2, column=2, sticky="ns", padx=(0, 10), pady=(0, 10))
-    out.configure(yscrollcommand=sb.set)
+    stat = ttk.Frame(main)
+    stat.grid(row=2, column=0, sticky="ew", pady=(0, px(8)))
+    d = px(9)
+    dot = tk.Canvas(stat, width=d, height=d, bg=SURFACE, highlightthickness=0)
+    dot.create_oval(0, 0, d - 1, d - 1, outline="", fill=SURFACE, tags="dot")
+    stat_lbl = ttk.Label(stat, style="Status.TLabel")
+    stat_lbl.pack(side="left")
 
-    def show(text):
-        out.configure(state="normal")
-        out.delete("1.0", "end")
-        out.insert("1.0", text)
-        out.configure(state="disabled")
+    logf = tk.Frame(main, bg=LOG_BG, highlightthickness=1, highlightbackground=LOG_LINE, highlightcolor=LOG_LINE)
+    logf.grid(row=3, column=0, sticky="nsew")
+    logf.columnconfigure(0, weight=1)
+    logf.rowconfigure(0, weight=1)
+    log = tk.Text(logf, height=5, wrap="word", state="disabled", font=(FONT, 10), bg=LOG_BG, fg=BODY,
+                  relief="flat", bd=0, highlightthickness=0, padx=px(16), pady=px(12),
+                  selectbackground="#C7D7FB", selectforeground=INK, inactiveselectbackground="#DCE5FB")
+    log.grid(row=0, column=0, sticky="nsew")
+    log.tag_configure("hint", foreground=MUTED)
+    sb = ttk.Scrollbar(logf, command=log.yview)
+    sb.grid(row=0, column=1, sticky="ns")
+
+    def scrolled(a, b):             # 글이 넘칠 때만 스크롤바를 보인다
+        sb.grid() if (float(a), float(b)) != (0.0, 1.0) else sb.grid_remove()
+        sb.set(a, b)
+    log.configure(yscrollcommand=scrolled)
+
+    def show(text, kind=None):
+        log.configure(state="normal")
+        log.delete("1.0", "end")
+        log.insert("1.0", text, () if kind else ("hint",))
+        log.configure(state="disabled")
+        color, title = STATUS.get(kind, (INK, "결과"))
+        stat_lbl.configure(text=title, foreground=color)
+        dot.itemconfigure("dot", fill=color)
+        if kind:
+            dot.pack(side="left", padx=(0, px(8)), before=stat_lbl)
+        else:
+            dot.pack_forget()
 
     state = {"tool": 0}
-    hint = "왼쪽에서 도구를 고르고, 칸을 채운 뒤 [실행]을 누르세요."
+
+    def paint(hover=None):
+        for i, it in enumerate(items):
+            sel = i == state["tool"]
+            bg = SIDE_SEL if sel else SIDE_HOVER if i == hover else SIDE
+            it.configure(bg=bg, highlightbackground=bg, fg="#FFFFFF" if sel else SIDE_TEXT,
+                         font=(FONT, 10, "bold" if sel else "normal"))
 
     def select(i):
         state["tool"] = i
-        lb.selection_clear(0, "end")
-        lb.selection_set(i)
-        panels[i].tkraise()
+        for p in panels:
+            p.grid_remove()
+        panels[i].grid()
+        paint()
         if run_btn.instate(["!disabled"]):   # 앞 도구의 결과를 지금 도구의 결과로 착각하지 않게
-            show(hint)
+            show(HINT)
             open_btn.state(["disabled"])
+
+    def step(i):                    # 위·아래 화살표로 메뉴 이동
+        i %= len(items)
+        select(i)
+        items[i].focus_set()
+
+    for i, it in enumerate(items):
+        it.bind("<Button-1>", lambda e, i=i: step(i))
+        it.bind("<Return>", lambda e, i=i: select(i))
+        it.bind("<space>", lambda e, i=i: select(i))
+        it.bind("<Down>", lambda e, i=i: step(i + 1))
+        it.bind("<Up>", lambda e, i=i: step(i - 1))
+        it.bind("<Enter>", lambda e, i=i: paint(hover=i))
+        it.bind("<Leave>", lambda e: paint())
 
     def run():
         name, script, _, fields = TOOLS[state["tool"]]
@@ -199,12 +346,14 @@ def build(root):
         try:
             args = build_args(script, fields, vals, datetime.now().strftime("%Y%m%d_%H%M%S"))
         except ValueError as e:
-            show(str(e))
+            show(str(e), "input")
+            empty = [j for j, (kind, *_) in enumerate(fields) if kind in ("dir", "path") and not vals[j].strip()]
+            inputs[state["tool"]][empty[0]].focus_set()
             return
         state["dir"] = result_dir(script, vals)
         run_btn.state(["disabled"])
         open_btn.state(["disabled"])
-        show(f"{name} 실행 중…")
+        show("잠시 기다려 주세요. 폴더가 크면 몇 분 걸릴 수 있습니다.", "run")
         t = threading.Thread(target=lambda: state.update(res=run_tool(script, args)), daemon=True)
         t.start()
         wait(t)
@@ -213,21 +362,22 @@ def build(root):
         if t.is_alive():   # 창은 한 스레드에서만 만져야 해서, 끝났는지 여기서 들여다본다
             root.after(200, wait, t)
             return
-        name, script = TOOLS[state["tool"]][:2]
-        note = "" if HAS_EXCEL or script not in REPORT_TOOLS else "\n" + NO_EXCEL
-        show(summarize(*state.pop("res")) + note)
+        out, err = state.pop("res")
+        kind = status_of(out, err)
+        note = "" if HAS_EXCEL or TOOLS[state["tool"]][1] not in REPORT_TOOLS else "\n" + NO_EXCEL
+        show(summarize(out, err) + note, kind)
         run_btn.state(["!disabled"])
-        open_btn.state(["!disabled"])
+        if kind != "error":
+            open_btn.state(["!disabled"])
 
     def open_result():
         try:
             os.startfile(state["dir"])
         except OSError:
-            show("[오류] 결과 폴더가 없음 → 실행 결과의 오류를 먼저 확인하세요")
+            show("[오류] 결과 폴더가 없음 → 실행 결과의 오류를 먼저 확인하세요", "error")
 
     run_btn.configure(command=run)
     open_btn.configure(command=open_result)
-    lb.bind("<<ListboxSelect>>", lambda e: lb.curselection() and select(lb.curselection()[0]))
     select(0)
 
 
