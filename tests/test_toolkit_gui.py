@@ -10,7 +10,20 @@ _loader = importlib.machinery.SourceFileLoader("toolkit", str(ROOT / "toolkit.py
 gui = importlib.util.module_from_spec(importlib.util.spec_from_loader("toolkit", _loader))
 _loader.exec_module(gui)
 
+from test_ct_outputs import item   # noqa: E402  가짜 CT 파일 조각 (변수 하나)
+from test_ct_tests import s        # noqa: E402
+import ct_outputs                  # noqa: E402
+
 SAMPLE = "x\nx\n,<input>,a,<output>,a\n1,first,1,,0\n"
+
+
+def ct_file(tmp):
+    """var_0·var_3은 꺼져 있고 var_1·var_2는 켜져 있다. var_1은 두 번 나온다."""
+    data = b"\x00\x01\x05a.b.c@" + s("secret.before") + b"\x44" * 20 + b"".join(
+        item("secret.var_%d" % n, 2 if n % 3 else 0) for n in range(4)) + item("secret.var_1", 2)
+    p = Path(tmp) / "secret_file"
+    p.write_bytes(data)
+    return p
 
 
 def fields(script, sub=None):
@@ -33,11 +46,14 @@ class BuildArgsTest(unittest.TestCase):
         self.assertEqual(args[-2:], ["--html", base + ".html"])
 
     def test_ct_outputs_keep(self):
-        f = fields("ct_outputs.py", "keep")
-        self.assertEqual(gui.build_args("ct_outputs.py", f, ["keep", "a.ct", " b.txt "], "T"), ["keep", "a.ct", "b.txt"])
-        with self.assertRaises(ValueError) as e:                  # 남길 목록도 꼭 골라야 한다
-            gui.build_args("ct_outputs.py", f, ["keep", "a.ct", ""], "T")
-        self.assertIn("남길 목록", str(e.exception))
+        f = fields("ct_outputs.py")
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("tempfile.gettempdir", return_value=tmp):
+            args = gui.build_args("ct_outputs.py", f, ["keep", " a.ct ", ["x,1", "y"]], "T")
+            self.assertEqual(args[:2], ["keep", "a.ct"])
+            self.assertEqual(ct_outputs.read_names(args[2]), {"x,1", "y"})   # 고른 이름이 임시 목록으로, 쉼표도 그대로
+        with self.assertRaises(ValueError) as e:                  # 하나도 안 고르면 실행하지 않는다
+            gui.build_args("ct_outputs.py", f, ["keep", "a.ct", []], "T")
+        self.assertIn("남길 변수", str(e.exception))
 
     def test_required_empty(self):
         with self.assertRaises(ValueError) as e:
@@ -51,6 +67,32 @@ class BuildArgsTest(unittest.TestCase):
             self.assertEqual(gui.result_dir("img_text.py", [tmp]), Path(tmp))
         self.assertEqual(gui.result_dir("func_diff.py", ["A", "B"]), gui.REPORTS)
         self.assertEqual(gui.result_dir("ct_tests.py", ["A"]), gui.REPORTS)   # 실행한 폴더 = reports/
+
+
+class CtPickTest(unittest.TestCase):
+    def test_load_outputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            items = gui.load_outputs(ct_file(tmp))
+        self.assertEqual(items, [("secret.var_0", "안 찍음"), ("secret.var_1", "찍음"),
+                                 ("secret.var_2", "찍음"), ("secret.var_3", "안 찍음")])   # 같은 이름은 한 줄
+
+    def test_pick_from_list(self):
+        items = [("a", "찍음"), ("b", "찍음"), ("c", "안 찍음")]
+        with tempfile.TemporaryDirectory() as tmp:
+            lst = Path(tmp) / "keep.txt"
+            lst.write_text("a\nc\nnope\n", encoding="utf-8")
+            self.assertEqual(gui.pick_from_list(lst, items), ({"a"}, 1, 1, 1))   # 체크, 찾음, 꺼져 있음, 없음
+
+    def test_keep_runs_in_reports(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("tempfile.gettempdir", return_value=tmp), \
+                mock.patch.object(gui, "REPORTS", Path(tmp) / "reports"):
+            src = ct_file(tmp)
+            args = gui.build_args("ct_outputs.py", fields("ct_outputs.py"), ["keep", str(src), ["secret.var_1"]], "T")
+            text = gui.summarize(*gui.run_tool("ct_outputs.py", args))
+            self.assertIn("남김: 2개", text)                          # var_1은 두 곳
+            self.assertIn("끔: 1개", text)                            # var_2
+            self.assertNotIn("secret", text)
+            self.assertTrue((Path(tmp) / "reports" / "ct_out" / "secret_file").exists())
 
 
 class OutputTest(unittest.TestCase):
@@ -97,6 +139,10 @@ class WindowTest(unittest.TestCase):
         try:
             gui.build(root)
             root.update()
+            labels = [w for w in root.winfo_children()[0].winfo_children() if isinstance(w, tk.Label)]
+            for name, *_ in gui.TOOLS:                                # 도구마다 눌러 본다
+                next(w for w in labels if w.cget("text") == name).event_generate("<Button-1>")
+                root.update()
         finally:
             root.destroy()
 

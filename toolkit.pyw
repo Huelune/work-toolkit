@@ -5,9 +5,11 @@ tools/ 안의 도구를 그대로 실행하고, 도구가 찍는 안내 문구�
 도구를 더하려면 TOOLS에 한 항목을 넣는다. 칸 종류:
   dir    꼭 고를 폴더          path   꼭 고를 파일 또는 폴더    infile 꼭 고를 파일
   file   고르면 붙는 파일 옵션  check  켜고 끄는 옵션           fixed  늘 붙는 하위 명령 (칸 없음)
+  outputs 바로 앞 칸(CT 테스트 파일)의 변수를 체크해 고르는 목록 → 임시 목록 파일로 넘긴다
   words  띄어 쓴 값을 옵션 하나 뒤에 모두 (-x a b)
   repeat 띄어 쓴 값마다 옵션을 하나씩 (--sum a --sum b)
 """
+import csv
 import importlib.util
 import os
 import subprocess
@@ -23,6 +25,7 @@ REPORT_TOOLS = ("folder_diff.py", "func_diff.py")    # 결과를 reports/에 엑
 CWD_TOOLS = ("ct_tests.py", "ct_outputs.py")         # 결과를 실행한 폴더에 쓰는 도구 → reports/에서 실행
 REQUIRED = ("dir", "path", "infile")                # 꼭 채워야 하는 칸
 ERROR_LOG = "toolkit_error.txt"                     # %TEMP% 안. 창에는 이 이름만 보인다
+KEEP_LIST = "toolkit_keep.txt"                      # %TEMP% 안. 창에서 고른 남길 변수 (실제 이름이 들어 있다)
 HAS_EXCEL = importlib.util.find_spec("openpyxl") is not None   # 도구도 이 창과 같은 Python으로 돈다
 NO_EXCEL = "[안내] openpyxl이 없어 엑셀은 빼고 HTML 리포트만 만듦 → 엑셀도 원하면 pip install openpyxl"
 
@@ -55,16 +58,42 @@ TOOLS = [  # (이름, 스크립트, 설명, 칸들)
     ("CT 테스트 이름 표", "ct_tests.py",
      "CT 테스트 파일들이 든 폴더를 훑어 파일·테스트 이름·상태 표(ct_tests.csv)를 만듭니다.",
      [("dir", "테스트 파일 폴더")]),
-    ("CT output 목록", "ct_outputs.py",
-     "CT 테스트 파일의 변수와 지금 output을 찍는지를 표(ct_outputs.csv)로 만듭니다. 남길 목록은 이 표를 고쳐 만듭니다.",
-     [("fixed", "list"), ("infile", "테스트 파일")]),
     ("CT output 남기기", "ct_outputs.py",
-     "목록에 없는 변수의 output을 끈 사본을 ct_out 폴더에 만듭니다. 원본은 그대로 둡니다.",
-     [("fixed", "keep"), ("infile", "테스트 파일"),
-      ("infile", "남길 목록", None, "한 줄에 이름 하나인 글 파일, 또는 'CT output 목록' 표에서 끌 줄을 지운 csv")]),
+     "남길 변수를 체크하거나 목록 파일을 가져온 뒤 실행하면, 나머지 output을 끈 사본을 ct_out 폴더에 만듭니다. "
+     "원본은 그대로 둡니다.",
+     [("fixed", "keep"), ("infile", "테스트 파일"), ("outputs", "남길 변수")]),
 ]
 BROWSE = {"dir": [("찾기…", "dir")], "file": [("찾기…", "file")], "infile": [("찾기…", "file")],
           "path": [("파일…", "file"), ("폴더…", "dir")]}
+
+
+def _ct_outputs():
+    """tools/ct_outputs (창에서 변수 목록을 읽을 때 쓴다)"""
+    if str(ROOT / "tools") not in sys.path:
+        sys.path.insert(0, str(ROOT / "tools"))
+    import ct_outputs
+    return ct_outputs
+
+
+def load_outputs(path):
+    """CT 테스트 파일 → [(변수 이름, '찍음'·'안 찍음'·'알 수 없음(…)')].
+    처음 나온 순서이고, 같은 이름은 한 줄로 (남기기가 이름 단위라서). 하나라도 찍으면 '찍음'"""
+    co = _ct_outputs()
+    d = Path(path).read_bytes()
+    found = {}
+    for rec in co.scan(d)[0]:
+        st = co.state(d, rec)
+        if rec[0] not in found or st == "찍음":   # 값을 바꿔도 순서는 처음 나온 자리 그대로
+            found[rec[0]] = st
+    return list(found.items())
+
+
+def pick_from_list(list_path, items):
+    """남길 목록 파일 → (체크할 이름들, 찾은 수, 꺼져 있어 못 남기는 수, 파일에 없는 수)"""
+    want = _ct_outputs().read_names(list_path)
+    on = {n for n, st in items if st == "찍음"}
+    every = {n for n, _ in items}
+    return want & on, len(want & on), len(want & (every - on)), len(want - every)
 
 
 def build_args(script, fields, values, stamp):
@@ -73,6 +102,14 @@ def build_args(script, fields, values, stamp):
     for (kind, label, *flag), v in zip(fields, values):
         if kind == "check":
             opts += flag[:1] if v else []
+            continue
+        if kind == "outputs":    # 고른 이름들을 임시 목록 파일로 넘긴다
+            if not v:
+                raise ValueError(f"[입력] {label}: 하나도 고르지 않음 → 목록에서 체크하거나 목록 파일을 가져오세요")
+            keep = Path(tempfile.gettempdir()) / KEEP_LIST
+            with keep.open("w", newline="", encoding="utf-8") as f:
+                csv.writer(f).writerows([n] for n in v)   # csv로 써야 쉼표가 든 이름도 그대로 읽힌다
+            args.append(str(keep))
             continue
         v = v.strip()
         if kind == "fixed":
@@ -209,14 +246,25 @@ def build(root):
         return img
 
     root.images = []
-    st.element_create("Box.indicator", "image", box(SURFACE, LINE),
-                      ("selected", box(ACCENT, ACCENT, True)), ("active", box("#F2F4F7", MUTED)))
+    img_off, img_on, img_dis = box(SURFACE, LINE), box(ACCENT, ACCENT, True), box(LOG_BG, LOG_LINE)
+    st.element_create("Box.indicator", "image", img_off, ("selected", img_on), ("active", box("#F2F4F7", MUTED)))
     st.layout("TCheckbutton", [("Checkbutton.padding", {"sticky": "nswe", "children": [
         ("Box.indicator", {"side": "left", "sticky": ""}),
         ("Checkbutton.focus", {"side": "left", "sticky": "w", "children": [("Checkbutton.label", {"sticky": "nswe"})]}),
     ]})])
     st.configure("TCheckbutton", padding=(0, px(3)))
     st.map("TCheckbutton", background=[("active", SURFACE)])
+    st.configure("Warn.TLabel", foreground=STATUS["warn"][0], font=(FONT, 9))
+    st.configure("Treeview", background=SURFACE, fieldbackground=SURFACE, foreground=BODY, rowheight=px(26),
+                 bordercolor=LINE, font=(FONT, 10))
+    st.map("Treeview", background=[("selected", "#EAF1FD")], foreground=[("selected", INK)])
+    st.configure("Treeview.Heading", background=LOG_BG, foreground=SUB, font=(FONT, 9, "bold"), relief="flat",
+                 bordercolor=LOG_LINE, lightcolor=LOG_BG, darkcolor=LOG_BG, padding=(px(6), px(4)))
+    st.map("Treeview.Heading", **flat([("active", LOG_LINE)]))
+    st.layout("Treeview.Item", [("Treeitem.padding", {"sticky": "nswe", "children": [   # 펼치기 표시 자리 없이
+        ("Treeitem.image", {"side": "left", "sticky": ""}),
+        ("Treeitem.focus", {"side": "left", "sticky": "", "children": [("Treeitem.text", {"side": "left", "sticky": ""})]}),
+    ]})])
     st.configure("Vertical.TScrollbar", troughcolor=LOG_BG, bordercolor=LOG_BG, arrowcolor=MUTED,
                  arrowsize=px(12), **{k: "#E4E7EC" for k in ("background", "lightcolor", "darkcolor")})
     st.map("Vertical.TScrollbar", **flat([("active", LINE)]))
@@ -248,7 +296,115 @@ def build(root):
         if p:
             var.set(str(Path(p)))   # 윈도 모양(\) 경로로
 
-    panels, values, inputs = [], [], []
+    class Picked:                   # 'outputs' 칸의 값: 체크한 이름들
+        def __init__(self):
+            self.items, self.checked = [], set()
+
+        def get(self):
+            return [n for n, _ in self.items if n in self.checked]
+
+    def picker(f, r, src):
+        """src(테스트 파일 칸)의 변수 목록. 줄을 누르거나 스페이스로 체크한다. 차지하는 줄: r ~ r+3"""
+        val, job = Picked(), {}
+        bar = ttk.Frame(f)
+        bar.grid(row=r, column=0, columnspan=4, sticky="ew", pady=(px(16), px(8)))
+        holder = ttk.Frame(f)
+        holder.grid(row=r + 1, column=0, columnspan=4, sticky="nsew")
+        holder.columnconfigure(0, weight=1)
+        holder.rowconfigure(0, weight=1)
+        f.rowconfigure(r + 1, weight=1)
+        tree = ttk.Treeview(holder, columns=("state",), height=6)
+        tree.heading("#0", text="변수", anchor="w")
+        tree.heading("state", text="지금 output", anchor="w")
+        tree.column("#0", minwidth=px(200), stretch=True)
+        tree.column("state", width=px(130), stretch=False)
+        tree.tag_configure("off", foreground=MUTED)
+        tree.grid(row=0, column=0, sticky="nsew")
+        tsb = ttk.Scrollbar(holder, command=tree.yview)
+        tsb.grid(row=0, column=1, sticky="ns")
+        tree.configure(yscrollcommand=tsb.set)
+        count = ttk.Label(f, style="Help.TLabel")
+        count.grid(row=r + 2, column=0, columnspan=4, sticky="w", pady=(px(6), 0))
+        ttk.Label(f, text="실제 변수 이름이 보이는 화면입니다. 캡처해서 밖으로 보내지 마세요.", style="Warn.TLabel").grid(
+            row=r + 3, column=0, columnspan=4, sticky="w", pady=(px(2), 0))
+
+        def paint(k):
+            n, st_ = val.items[int(k)]
+            tree.item(k, image=(img_on if n in val.checked else img_off) if st_ == "찍음" else img_dis)
+
+        def recount(note=""):
+            on = sum(st_ == "찍음" for _, st_ in val.items)
+            text = f"남길 변수 {len(val.checked)} / 켜진 변수 {on}" if val.items else "테스트 파일을 고르면 변수 목록이 나옵니다."
+            count.configure(text=text + (f"   ·   {note}" if note else ""))
+
+        def fill(items, note=""):
+            val.items, val.checked = items, {n for n, st_ in items if st_ == "찍음"}
+            tree.delete(*tree.get_children())
+            for k, (n, st_) in enumerate(items):
+                tree.insert("", "end", iid=str(k), text=n, values=(st_,), tags=() if st_ == "찍음" else ("off",))
+                paint(str(k))
+            recount(note)
+
+        def load():
+            job.pop("id", None)
+            p = src.get().strip()
+            if not (p and Path(p).is_file()):
+                fill([])
+                return
+            try:
+                items = load_outputs(p)
+            except Exception:       # 어떤 파일을 골라도 창은 계속 써야 하니, 읽다 실패하면 안내만 한다
+                fill([], "파일을 읽을 수 없음 → CT 테스트 파일인지 확인")
+                return
+            fill(items, "" if items else "변수 0개 → CT 테스트 파일인지, output을 추가해 둔 파일인지 확인")
+
+        def changed(*_):            # 경로를 치는 동안 글자마다 읽지 않게 잠깐 기다린다
+            if "id" in job:
+                f.after_cancel(job["id"])
+            job["id"] = f.after(400, load)
+
+        def toggle(keys):
+            names = {val.items[int(k)][0] for k in keys if val.items[int(k)][1] == "찍음"}
+            if names:
+                val.checked = val.checked - names if names <= val.checked else val.checked | names
+                for k in keys:
+                    paint(k)
+                recount()
+
+        def set_all(on):
+            val.checked = {n for n, st_ in val.items if st_ == "찍음"} if on else set()
+            for k in tree.get_children():
+                paint(k)
+            recount()
+
+        def take_list():
+            if not val.items:
+                show("[입력] 테스트 파일: 먼저 고르세요 → 변수 목록이 나온 뒤에 가져올 수 있습니다", "input")
+                return
+            p = filedialog.askopenfilename(filetypes=[("목록", "*.txt *.csv"), ("모든 파일", "*.*")])
+            if not p:
+                return
+            try:
+                keep, found, off, missing = pick_from_list(p, val.items)
+            except (OSError, UnicodeDecodeError, csv.Error):
+                show("[오류] 목록 파일을 읽을 수 없음 → 한 줄에 이름 하나인 글 파일이나 csv인지 확인", "error")
+                return
+            val.checked = keep
+            for k in tree.get_children():
+                paint(k)
+            recount(f"가져옴: 찾음 {found} · 꺼져 있어 못 남김 {off} · 없는 이름 {missing}")
+
+        for text, cmd in (("모두 선택", lambda: set_all(True)), ("모두 해제", lambda: set_all(False)),
+                          ("목록 파일에서 가져오기…", take_list)):
+            ttk.Button(bar, text=text, command=cmd).pack(side="left", padx=(0, px(6)))
+        tree.bind("<ButtonRelease-1>", lambda e: tree.identify_region(e.x, e.y) in ("tree", "cell")
+                  and toggle([tree.identify_row(e.y)]))
+        tree.bind("<space>", lambda e: toggle(tree.selection()))
+        src.trace_add("write", changed)
+        recount()
+        return val, tree
+
+    panels, values, inputs, grow = [], [], [], set()
     for name, script, desc, fields in TOOLS:
         f = ttk.Frame(main)
         f.grid(row=0, column=0, sticky="nsew")
@@ -263,6 +419,13 @@ def build(root):
             if kind == "fixed":
                 vs.append(tk.StringVar(value=label))
                 ws.append(None)
+                continue
+            if kind == "outputs":
+                v, w = picker(f, r, vs[-1])
+                grow.add(len(panels))   # 이 도구에서는 결과 칸 대신 목록이 늘어난다
+                r += 3
+                vs.append(v)
+                ws.append(w)
                 continue
             if kind == "check":
                 v = tk.BooleanVar()
@@ -345,6 +508,8 @@ def build(root):
         for p in panels:
             p.grid_remove()
         panels[i].grid()
+        main.rowconfigure(0, weight=1 if i in grow else 0)
+        main.rowconfigure(3, weight=0 if i in grow else 1)
         paint()
         if run_btn.instate(["!disabled"]):   # 앞 도구의 결과를 지금 도구의 결과로 착각하지 않게
             show(HINT)
@@ -371,7 +536,8 @@ def build(root):
             args = build_args(script, fields, vals, datetime.now().strftime("%Y%m%d_%H%M%S"))
         except ValueError as e:
             show(str(e), "input")
-            empty = [j for j, (kind, *_) in enumerate(fields) if kind in REQUIRED and not vals[j].strip()]
+            empty = [j for j, (kind, *_) in enumerate(fields) if kind in REQUIRED + ("outputs",)
+                     and not (vals[j].strip() if isinstance(vals[j], str) else vals[j])]
             inputs[state["tool"]][empty[0]].focus_set()
             return
         state["dir"] = result_dir(script, vals)
