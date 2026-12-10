@@ -19,3 +19,4 @@ reports/
 *.tiff
 *.txt
 !requirements.txt
+ct_out/

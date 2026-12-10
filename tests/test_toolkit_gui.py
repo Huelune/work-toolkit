@@ -13,8 +13,8 @@ _loader.exec_module(gui)
 SAMPLE = "x\nx\n,<input>,a,<output>,a\n1,first,1,,0\n"
 
 
-def fields(script):
-    return next(t[3] for t in gui.TOOLS if t[1] == script)
+def fields(script, sub=None):
+    return next(t[3] for t in gui.TOOLS if t[1] == script and (sub is None or ("fixed", sub) in t[3]))
 
 
 class BuildArgsTest(unittest.TestCase):
@@ -32,6 +32,13 @@ class BuildArgsTest(unittest.TestCase):
             args = gui.build_args("folder_diff.py", fields("folder_diff.py"), vals, "T")
         self.assertEqual(args[-2:], ["--html", base + ".html"])
 
+    def test_ct_outputs_keep(self):
+        f = fields("ct_outputs.py", "keep")
+        self.assertEqual(gui.build_args("ct_outputs.py", f, ["keep", "a.ct", " b.txt "], "T"), ["keep", "a.ct", "b.txt"])
+        with self.assertRaises(ValueError) as e:                  # 남길 목록도 꼭 골라야 한다
+            gui.build_args("ct_outputs.py", f, ["keep", "a.ct", ""], "T")
+        self.assertIn("남길 목록", str(e.exception))
+
     def test_required_empty(self):
         with self.assertRaises(ValueError) as e:
             gui.build_args("csv_vars.py", fields("csv_vars.py"), ["  "], "T")
@@ -43,6 +50,7 @@ class BuildArgsTest(unittest.TestCase):
             self.assertEqual(gui.result_dir("img_text.py", [str(img)]), Path(tmp))
             self.assertEqual(gui.result_dir("img_text.py", [tmp]), Path(tmp))
         self.assertEqual(gui.result_dir("func_diff.py", ["A", "B"]), gui.REPORTS)
+        self.assertEqual(gui.result_dir("ct_tests.py", ["A"]), gui.REPORTS)   # 실행한 폴더 = reports/
 
 
 class OutputTest(unittest.TestCase):
@@ -52,6 +60,7 @@ class OutputTest(unittest.TestCase):
         self.assertEqual(gui.status_of("[실패] 너무 큼: 1개\n", ""), "error")
         self.assertEqual(gui.status_of("[읽기 오류]\n", ""), "error")
         self.assertEqual(gui.status_of("", "폴더를 찾을 수 없습니다\n"), "error")   # 도구가 멈추며 남긴 말
+        self.assertEqual(gui.status_of("오류: 종류=OSError. 할 일: 경로 확인\n", ""), "error")   # CT 도구의 오류
 
     def test_unexpected_error_hidden(self):
         err = ('Traceback (most recent call last):\n  File "C:\\secret\\x.py", line 1\n'
@@ -62,6 +71,12 @@ class OutputTest(unittest.TestCase):
         self.assertIn("읽음: 파일 1개", text)
         self.assertIn("PermissionError", text)
         self.assertNotIn("secret", text)              # 경로가 든 오류 원문은 창에 보이지 않음
+
+    def test_run_ct_tests_in_reports(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(gui, "REPORTS", Path(tmp) / "reports"):
+            text = gui.summarize(*gui.run_tool("ct_tests.py", [tmp]))
+            self.assertNotIn("\f", text)                      # 도구가 화면을 지우며 남긴 글자는 뺀다
+            self.assertTrue((Path(tmp) / "reports" / "ct_tests.csv").exists())
 
     def test_run_merge_csv(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -70,6 +70,16 @@ python tools/img_text.py 이미지또는폴더
 이미지 안의 글자를 읽어 같은 이름의 `.txt`로 저장합니다 (`화면.png` → `화면.txt`). 설치할 것이 없습니다.
 → [자세히](docs/img_text.md)
 
+### CT 테스트 파일 다루기 — ct_tests, ct_outputs, ct_diff, probe
+
+```cmd
+python tools\ct_tests.py 테스트파일폴더                         # 파일명 → 테스트 이름 표
+python tools\ct_outputs.py keep 테스트파일 남길목록.txt          # 목록에 없는 변수의 output 끄기
+```
+
+Controller Tester의 테스트 파일에서 테스트 이름 표를 만들고, 필요한 변수만 output으로 남깁니다. 결과는 명령을 실행한 폴더에 생깁니다.
+→ [자세히](docs/ct_tools.md)
+
 ## 안 될 때
 
 [문제 해결](docs/troubleshooting.md)을 봅니다. folder_diff·func_diff의 옵션은 `-h`로도 볼 수 있습니다.

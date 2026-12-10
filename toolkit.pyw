@@ -3,8 +3,8 @@
 
 tools/ 안의 도구를 그대로 실행하고, 도구가 찍는 안내 문구를 창 아래에 보여 준다.
 도구를 더하려면 TOOLS에 한 항목을 넣는다. 칸 종류:
-  dir    꼭 고를 폴더          path   꼭 고를 파일 또는 폴더
-  file   고르면 붙는 파일 옵션  check  켜고 끄는 옵션
+  dir    꼭 고를 폴더          path   꼭 고를 파일 또는 폴더    infile 꼭 고를 파일
+  file   고르면 붙는 파일 옵션  check  켜고 끄는 옵션           fixed  늘 붙는 하위 명령 (칸 없음)
   words  띄어 쓴 값을 옵션 하나 뒤에 모두 (-x a b)
   repeat 띄어 쓴 값마다 옵션을 하나씩 (--sum a --sum b)
 """
@@ -20,6 +20,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 REPORTS = ROOT / "reports"
 REPORT_TOOLS = ("folder_diff.py", "func_diff.py")    # 결과를 reports/에 엑셀·HTML로 남기는 도구
+CWD_TOOLS = ("ct_tests.py", "ct_outputs.py")         # 결과를 실행한 폴더에 쓰는 도구 → reports/에서 실행
+REQUIRED = ("dir", "path", "infile")                # 꼭 채워야 하는 칸
 ERROR_LOG = "toolkit_error.txt"                     # %TEMP% 안. 창에는 이 이름만 보인다
 HAS_EXCEL = importlib.util.find_spec("openpyxl") is not None   # 도구도 이 창과 같은 Python으로 돈다
 NO_EXCEL = "[안내] openpyxl이 없어 엑셀은 빼고 HTML 리포트만 만듦 → 엑셀도 원하면 pip install openpyxl"
@@ -50,8 +52,19 @@ TOOLS = [  # (이름, 스크립트, 설명, 칸들)
     ("이미지 글자를 텍스트로", "img_text.py",
      "이미지 안의 글자를 읽어 같은 폴더에 같은 이름의 .txt로 저장합니다.",
      [("path", "이미지 또는 폴더")]),
+    ("CT 테스트 이름 표", "ct_tests.py",
+     "CT 테스트 파일들이 든 폴더를 훑어 파일·테스트 이름·상태 표(ct_tests.csv)를 만듭니다.",
+     [("dir", "테스트 파일 폴더")]),
+    ("CT output 목록", "ct_outputs.py",
+     "CT 테스트 파일의 변수와 지금 output을 찍는지를 표(ct_outputs.csv)로 만듭니다. 남길 목록은 이 표를 고쳐 만듭니다.",
+     [("fixed", "list"), ("infile", "테스트 파일")]),
+    ("CT output 남기기", "ct_outputs.py",
+     "목록에 없는 변수의 output을 끈 사본을 ct_out 폴더에 만듭니다. 원본은 그대로 둡니다.",
+     [("fixed", "keep"), ("infile", "테스트 파일"),
+      ("infile", "남길 목록", None, "한 줄에 이름 하나인 글 파일, 또는 'CT output 목록' 표에서 끌 줄을 지운 csv")]),
 ]
-BROWSE = {"dir": [("찾기…", "dir")], "file": [("찾기…", "file")], "path": [("파일…", "file"), ("폴더…", "dir")]}
+BROWSE = {"dir": [("찾기…", "dir")], "file": [("찾기…", "file")], "infile": [("찾기…", "file")],
+          "path": [("파일…", "file"), ("폴더…", "dir")]}
 
 
 def build_args(script, fields, values, stamp):
@@ -62,7 +75,9 @@ def build_args(script, fields, values, stamp):
             opts += flag[:1] if v else []
             continue
         v = v.strip()
-        if kind in ("dir", "path"):
+        if kind == "fixed":
+            args.append(label)
+        elif kind in REQUIRED:
             if not v:
                 raise ValueError(f"[입력] {label}: 비어 있음 → 찾기 버튼으로 고르세요")
             args.append(v)
@@ -81,7 +96,7 @@ def build_args(script, fields, values, stamp):
 
 def result_dir(script, values):
     """'결과 폴더 열기'로 열 폴더"""
-    if script in REPORT_TOOLS:
+    if script in REPORT_TOOLS + CWD_TOOLS:
         return REPORTS
     p = Path(values[0].strip())   # 나머지 도구는 첫 칸이 입력 폴더나 파일이고 결과도 그 곁에 생긴다
     return p if p.is_dir() else p.parent
@@ -91,8 +106,12 @@ def run_tool(script, args):
     """도구를 실행해 (출력, 오류 출력)을 돌려준다"""
     exe = Path(sys.executable).with_name("python.exe")   # pythonw로 열렸어도 출력을 받으려면 python.exe
     exe = exe if exe.exists() else Path(sys.executable)
+    cwd = ROOT
+    if script in CWD_TOOLS:
+        cwd = REPORTS
+        REPORTS.mkdir(parents=True, exist_ok=True)
     try:
-        r = subprocess.run([str(exe), str(ROOT / "tools" / script), *args], cwd=ROOT,
+        r = subprocess.run([str(exe), str(ROOT / "tools" / script), *args], cwd=cwd,
                            capture_output=True, text=True, encoding="utf-8", errors="replace",
                            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -103,6 +122,7 @@ def run_tool(script, args):
 
 def summarize(out, err):
     """도구 출력 → 창에 보일 글. 예상 못 한 오류의 원문은 경로가 들어 있을 수 있어 임시 파일로만"""
+    out = out.replace("\f", "")      # CT 도구는 찍기 전에 cls로 화면을 지우는데, 출력을 받으면 이 글자만 남는다
     if "Traceback" not in err:
         return (out + err).strip()
     (Path(tempfile.gettempdir()) / ERROR_LOG).write_text(err, encoding="utf-8")
@@ -125,7 +145,7 @@ HINT = "칸을 채우고 [실행]을 누르면 결과가 여기에 나옵니다.
 
 def status_of(out, err):
     """도구 출력 → 'ok' / 'warn'(건너뛴 것 있음) / 'error'"""
-    if err.strip() or "오류]" in out or "[실패]" in out:   # 도구가 멈추며 남긴 말은 오류 출력으로 온다
+    if err.strip() or "오류]" in out or "[실패]" in out or out.lstrip("\f").startswith("오류:"):  # 끝은 CT 도구 형식
         return "error"
     return "warn" if "[건너뜀]" in out or "[합계 제외]" in out else "ok"
 
@@ -240,6 +260,10 @@ def build(root):
         vs, ws, r = [], [], 1
         for kind, label, *rest in fields:
             r += 1
+            if kind == "fixed":
+                vs.append(tk.StringVar(value=label))
+                ws.append(None)
+                continue
             if kind == "check":
                 v = tk.BooleanVar()
                 w = ttk.Checkbutton(f, text=label, variable=v)
@@ -347,7 +371,7 @@ def build(root):
             args = build_args(script, fields, vals, datetime.now().strftime("%Y%m%d_%H%M%S"))
         except ValueError as e:
             show(str(e), "input")
-            empty = [j for j, (kind, *_) in enumerate(fields) if kind in ("dir", "path") and not vals[j].strip()]
+            empty = [j for j, (kind, *_) in enumerate(fields) if kind in REQUIRED and not vals[j].strip()]
             inputs[state["tool"]][empty[0]].focus_set()
             return
         state["dir"] = result_dir(script, vals)

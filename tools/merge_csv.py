@@ -108,7 +108,7 @@ def parse_file(path: Path, sum_signals=(), test_once=False):
 
 def is_other_file(path: Path):
     """이미 있는데 이 도구의 결과가 아닌 파일 → 덮어쓰면 입력 데이터가 사라진다"""
-    return path.exists() and not path.read_bytes().removeprefix(codecs.BOM_UTF8).startswith(b"test,tc,")
+    return path.exists() and not path.read_bytes().startswith((b"test,tc,", codecs.BOM_UTF8 + b"test,tc,"))
 
 
 def main():
