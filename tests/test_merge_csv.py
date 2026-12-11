@@ -70,6 +70,31 @@ class MergeCsvTest(unittest.TestCase):
             self.assertEqual(rows[2], ["", "2", "second", "a : 3\nb : 2", "a : 9", "", ""])
             self.assertEqual(rows[3], ["", "3", "third", "a : L1\nL2", "", "", ""])  # 셀 안 줄바꿈 유지
 
+    def test_cell_over_excel_limit(self):
+        # 엑셀은 32,767자를 넘는 칸의 나머지를 아래 줄로 밀어낸다 → 넘친 신호는 빼고 개수만 적는다
+        n = 3000
+        sigs = [f"s{i}" for i in range(n)]
+        text = ("x\nx\n,<input>," + ",".join(sigs) + ",<output>,o\n"
+                "1,big," + ",".join(["123456789"] * n) + ",,7\n"
+                "2,small,1" + "," * n + "\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "case.csv").write_text(text, encoding="utf-8")
+            r = run(d)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("[생략]", r.stdout)
+            self.assertIn(": 1칸", r.stdout)
+            with (d / "result.csv").open(encoding="utf-8-sig", newline="") as f:
+                rows = list(csv.reader(f))
+            self.assertEqual(len(rows), 3)
+            big = rows[1][3]
+            self.assertLessEqual(len(big), 32767)
+            self.assertTrue(big.startswith("s0 : 123456789\ns1 : 123456789\n"))
+            kept = big.count(" : 123456789")
+            self.assertTrue(big.endswith(f"\n… 엑셀 한 칸에 다 안 들어가 {n - kept}개 생략"), big[-60:])
+            self.assertEqual(rows[1][5], "o : 7")                     # 같은 줄의 다른 칸은 그대로
+            self.assertEqual(rows[2], ["case", "2", "small", "s0 : 1", "", ""])
+
     def test_by_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)

@@ -33,6 +33,7 @@ OUT_HEADER = ["test", "tc", ""] + OUT_SECTIONS
 IN_ENCODINGS = ("utf-8-sig", "cp949")
 OUT_ENCODING = "utf-8-sig"            # 엑셀 한글용. 필요하면 "cp949"
 DRM_SIGNATURE = b"SCDSA"              # 문서보안(DRM) 암호화 파일 헤더
+XL_CELL_MAX = 32767                   # 엑셀 한 칸 최대 글자 수. 넘으면 엑셀이 나머지를 아래 줄들로 밀어낸다
 
 
 def read_rows(path: Path):
@@ -72,14 +73,29 @@ def map_sections(header):
     return colmap, name_col
 
 
+def fit_cell(lines):
+    """'신호 : 값' 줄들 → (엑셀 한 칸에 들어가는 글, 잘렸는지). 넘치면 뒤쪽 신호를 빼고 뺀 개수를 끝에 적는다"""
+    text = "\n".join(lines)
+    if len(text) <= XL_CELL_MAX:
+        return text, False
+    kept, size = [], 40               # 40 = 끝에 붙일 '… N개 생략' 줄 자리
+    for line in lines:
+        size += len(line) + 1
+        if size > XL_CELL_MAX:
+            break
+        kept.append(line)
+    return "\n".join(kept + [f"… 엑셀 한 칸에 다 안 들어가 {len(lines) - len(kept)}개 생략"]), True
+
+
 def parse_file(path: Path, sum_signals=(), test_once=False):
-    """sum_signals: 파일마다 합계를 낼 (섹션, 신호)들 → (결과 줄들, 합계에서 뺀 숫자 아닌 값의 개수)"""
+    """sum_signals: 파일마다 합계를 낼 (섹션, 신호)들
+    → (결과 줄들, 합계에서 뺀 숫자 아닌 값의 개수, 엑셀 한 칸을 넘어 줄인 칸 수)"""
     rows = read_rows(path)
     if not rows:
-        return [], 0
+        return [], 0, 0
     colmap, name_col = map_sections(rows[HEADER_ROW])
 
-    out, bad = [], 0
+    out, bad, cut = [], 0, 0
     sums = {key: None for key in sum_signals}    # None = 더한 값이 없음 → 빈칸
     for row in rows[HEADER_ROW + 1:]:
         if not any(c.strip() for c in row):
@@ -96,14 +112,15 @@ def parse_file(path: Path, sum_signals=(), test_once=False):
                     bad += 1
         tc = row[0].strip()
         name = row[name_col].strip() if name_col is not None and name_col < len(row) else ""
-        out.append([path.stem, tc, name] + ["\n".join(cells[s]) for s in OUT_SECTIONS]
-                   + [""] * len(sums))
+        fitted = [fit_cell(cells[s]) for s in OUT_SECTIONS]
+        cut += sum(was_cut for _, was_cut in fitted)
+        out.append([path.stem, tc, name] + [text for text, _ in fitted] + [""] * len(sums))
     if test_once:
         for r in out[1:]:
             r[0] = ""                 # 파일명은 그 파일의 첫 줄에만
     if out:
         out[0][3+ len(OUT_SECTIONS):] = ["" if v is None else str(v) for v in sums.values()]
-    return out, bad
+    return out, bad, cut
 
 
 def is_other_file(path: Path):
@@ -132,7 +149,7 @@ def main():
     sum_signals = [(sec.lower() or "input", sig) for sec, _, sig in (s.rpartition(":") for s in args.sum)]
 
     # 화면에는 개수와 이유만 찍는다 (파일·폴더 이름과 경로는 찍지 않음)
-    read, lines, written, skipped, not_number = 0, 0, [], Counter(), 0
+    read, lines, written, skipped, not_number, cut_cells = 0, 0, [], Counter(), 0, 0
     for folder, out_path in jobs:
         if is_other_file(out_path):
             skipped["저장할 이름의 파일이 결과 파일이 아님 → 옮기거나 이름을 바꾼 뒤 다시 실행"] += 1
@@ -142,12 +159,13 @@ def main():
             if path.resolve() == out_path.resolve():
                 continue
             try:
-                rows, bad = parse_file(path, sum_signals, args.test_once)
+                rows, bad, cut = parse_file(path, sum_signals, args.test_once)
             except ValueError as e:
                 skipped[str(e)] += 1
                 continue
             result.extend(rows)
             not_number += bad
+            cut_cells += cut
             n += 1
         if args.by_folder and not n:
             skipped["테스트 CSV가 없는 폴더"] += 1
@@ -164,6 +182,8 @@ def main():
         print(f"[건너뜀] {reason}: {n}개")
     if not_number:
         print(f"[합계 제외] 숫자가 아닌 값: {not_number}개")
+    if cut_cells:
+        print(f"[생략] 엑셀 한 칸(32,767자)을 넘어 뒤쪽 신호를 뺀 칸: {cut_cells}칸 → 뺀 신호는 원본 CSV에서 확인")
     if args.by_folder:
         print(f"완료 → 폴더별 csv {len(written)}개")
     elif written:

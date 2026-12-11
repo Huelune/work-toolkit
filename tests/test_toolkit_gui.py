@@ -99,6 +99,7 @@ class OutputTest(unittest.TestCase):
     def test_status(self):
         self.assertEqual(gui.status_of("읽음: 파일 1개\n완료 → result.csv\n", ""), "ok")
         self.assertEqual(gui.status_of("[건너뜀] DRM 암호화 파일: 1개\n", ""), "warn")
+        self.assertEqual(gui.status_of("[생략] 엑셀 한 칸을 넘어 뺀 칸: 1칸\n", ""), "warn")
         self.assertEqual(gui.status_of("[실패] 너무 큼: 1개\n", ""), "error")
         self.assertEqual(gui.status_of("[읽기 오류]\n", ""), "error")
         self.assertEqual(gui.status_of("", "폴더를 찾을 수 없습니다\n"), "error")   # 도구가 멈추며 남긴 말

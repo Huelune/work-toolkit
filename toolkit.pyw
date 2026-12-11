@@ -184,7 +184,7 @@ def status_of(out, err):
     """도구 출력 → 'ok' / 'warn'(건너뛴 것 있음) / 'error'"""
     if err.strip() or "오류]" in out or "[실패]" in out or out.lstrip("\f").startswith("오류:"):  # 끝은 CT 도구 형식
         return "error"
-    return "warn" if "[건너뜀]" in out or "[합계 제외]" in out else "ok"
+    return "warn" if any(t in out for t in ("[건너뜀]", "[합계 제외]", "[생략]")) else "ok"
 
 
 def build(root):
