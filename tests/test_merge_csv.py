@@ -70,6 +70,18 @@ class MergeCsvTest(unittest.TestCase):
             self.assertEqual(rows[2], ["", "2", "second", "a : 3\nb : 2", "a : 9", "", ""])
             self.assertEqual(rows[3], ["", "3", "third", "a : L1\nL2", "", "", ""])  # 셀 안 줄바꿈 유지
 
+    def test_empty_value(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "case.csv").write_text(SAMPLE, encoding="cp949")
+            r = run(d, "--empty=--")                      # 창은 '-'로 시작하는 값도 넘기도록 = 꼴로 준다
+            self.assertEqual(r.returncode, 0, r.stderr)
+            with (d / "result.csv").open(encoding="utf-8-sig", newline="") as f:
+                rows = list(csv.reader(f))
+            self.assertEqual(rows[1][3:], ["a : 1", "a : 9", "a : 0\nx : 5"])    # 값이 있는 칸은 그대로
+            self.assertEqual(rows[2][3:], ["a : 3\nb : 2", "a : 9", "--"])
+            self.assertEqual(rows[3][3:], ["a : L1\nL2", "--", "--"])
+
     def test_cell_over_excel_limit(self):
         # 엑셀은 32,767자를 넘는 칸의 나머지를 아래 줄로 밀어낸다 → 넘친 신호는 빼고 개수만 적는다
         n = 3000

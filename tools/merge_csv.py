@@ -17,6 +17,7 @@
   --sum a          input 섹션의 a를 파일마다 더함
   --sum output:a   다른 섹션은 '섹션:신호'
   --test-once      파일명(test 칸)을 그 파일의 첫 줄에만 적음
+  --empty 값       값이 하나도 없는 input·expect·output 칸에 넣을 값 (기본: 빈칸)
   --by-folder      입력폴더 바로 아래 폴더마다 따로 합쳐 <폴더명>.csv로 저장 (출력파일 자리는 저장 폴더)
 """
 import argparse
@@ -87,8 +88,8 @@ def fit_cell(lines):
     return "\n".join(kept + [f"… 엑셀 한 칸에 다 안 들어가 {len(lines) - len(kept)}개 생략"]), True
 
 
-def parse_file(path: Path, sum_signals=(), test_once=False):
-    """sum_signals: 파일마다 합계를 낼 (섹션, 신호)들
+def parse_file(path: Path, sum_signals=(), test_once=False, empty=""):
+    """sum_signals: 파일마다 합계를 낼 (섹션, 신호)들, empty: 값이 하나도 없는 칸에 넣을 값
     → (결과 줄들, 합계에서 뺀 숫자 아닌 값의 개수, 엑셀 한 칸을 넘어 줄인 칸 수)"""
     rows = read_rows(path)
     if not rows:
@@ -114,7 +115,7 @@ def parse_file(path: Path, sum_signals=(), test_once=False):
         name = row[name_col].strip() if name_col is not None and name_col < len(row) else ""
         fitted = [fit_cell(cells[s]) for s in OUT_SECTIONS]
         cut += sum(was_cut for _, was_cut in fitted)
-        out.append([path.stem, tc, name] + [text for text, _ in fitted] + [""] * len(sums))
+        out.append([path.stem, tc, name] + [text or empty for text, _ in fitted] + [""] * len(sums))
     if test_once:
         for r in out[1:]:
             r[0] = ""                 # 파일명은 그 파일의 첫 줄에만
@@ -136,6 +137,8 @@ def main():
     ap.add_argument("--sum", action="append", default=[], metavar="[섹션:]신호",
                     help="파일마다 합계를 낼 신호. 섹션을 빼면 input. 여러 번 쓸 수 있음")
     ap.add_argument("--test-once", action="store_true", help="파일명(test 칸)을 그 파일의 첫 줄에만 적음")
+    ap.add_argument("--empty", default="", metavar="값",
+                    help="값이 하나도 없는 input·expect·output 칸에 넣을 값 (기본: 빈칸)")
     ap.add_argument("--by-folder", action="store_true",
                     help="입력폴더 바로 아래 폴더마다 따로 합쳐 <폴더명>.csv로 저장")
     args = ap.parse_args()
@@ -159,7 +162,7 @@ def main():
             if path.resolve() == out_path.resolve():
                 continue
             try:
-                rows, bad, cut = parse_file(path, sum_signals, args.test_once)
+                rows, bad, cut = parse_file(path, sum_signals, args.test_once, args.empty)
             except ValueError as e:
                 skipped[str(e)] += 1
                 continue

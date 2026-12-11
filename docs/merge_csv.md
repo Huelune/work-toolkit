@@ -9,6 +9,7 @@ python tools/merge_csv.py "D:\test\csv"                  # → D:\test\csv\resul
 python tools/merge_csv.py "D:\test\csv" reports/합본.csv  # 저장 위치 지정
 python tools/merge_csv.py "D:\test\csv" --sum a          # input의 a를 파일마다 더해 적기
 python tools/merge_csv.py "D:\test\csv" --sum a --sum output:b   # 여러 개, 다른 섹션은 섹션:신호
+python tools/merge_csv.py "D:\test\csv" --empty 없음     # 값이 하나도 없는 칸에 '없음' 넣기
 python tools/merge_csv.py "D:\test" --by-folder         # D:\test\A\*.csv → D:\test\A.csv, B → B.csv …
 ```
 
@@ -39,6 +40,7 @@ python tools/merge_csv.py "D:\test" --by-folder         # D:\test\A\*.csv → D:
 
 - `--test-once`를 주면 파일명(`test` 칸)을 그 파일의 첫 줄에만 적고, 나머지 줄은 비웁니다. 없으면 줄마다 적습니다.
 - 값이 있는 신호만 `신호 : 값`으로, 셀 안에서 줄바꿈해 적습니다.
+- 값이 있는 신호가 하나도 없는 input·expect·output 칸은 빈칸입니다. `--empty 값`을 주면 그 값을 넣습니다 (예: `--empty -`, `--empty 없음`). `-`로 시작하는 값은 `--empty=--`처럼 `=`로 붙여 씁니다. 도구 모음 창에서는 '값이 없는 칸에 넣을 값' 칸에 적습니다.
 - 한 칸이 엑셀 한도(32,767자)를 넘으면 엑셀이 나머지를 아래 줄들로 밀어내 표가 깨지므로, 넘치는 뒤쪽 신호는 빼고 칸 끝에 `… 엑셀 한 칸에 다 안 들어가 N개 생략`이라고 적습니다. 줄인 칸 수는 화면에 `[생략]`으로 나옵니다. 뺀 신호는 원본 CSV에서 봅니다.
 - 넣을 섹션은 스크립트 위쪽 `OUT_SECTIONS`에서 바꿉니다 (예: `["input", "expect", "output", "toutput"]`).
 - `--sum 신호`를 주면 맨 오른쪽에 `신호 합` 칸이 생기고, 그 신호를 한 파일의 모든 케이스에 걸쳐 더한 값을 그 파일의 첫 줄에만 적습니다. 섹션을 빼면 input이고, 다른 섹션은 `--sum output:신호`처럼 씁니다. 숫자가 아닌 값은 빼고 더하며, 뺀 개수는 화면에 나옵니다. `--sum`이 없으면 합계 칸도 없습니다.

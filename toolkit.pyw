@@ -48,7 +48,8 @@ TOOLS = [  # (이름, 스크립트, 설명, 칸들)
      [("dir", "CSV 폴더"),
       ("check", "하위 폴더마다 따로 합치기 (<폴더명>.csv)", "--by-folder"),
       ("check", "파일명을 파일의 첫 줄에만 적기", "--test-once"),
-      ("repeat", "합계를 낼 신호", "--sum", "선택. 띄어 써서 여러 개, 다른 섹션은 output:b")]),
+      ("repeat", "합계를 낼 신호", "--sum", "선택. 띄어 써서 여러 개, 다른 섹션은 output:b"),
+      ("text", "값이 없는 칸에 넣을 값", "--empty", "선택. 비우면 빈칸 그대로 (예: - 또는 없음)")]),
     ("CSV에서 쓴 변수 정리", "csv_vars.py",
      "폴더 안의 테스트 CSV에서 한 번이라도 값이 적힌 변수를 vars.csv로 정리합니다.",
      [("dir", "CSV 폴더")]),
@@ -120,6 +121,8 @@ def build_args(script, fields, values, stamp):
             args.append(v)
         elif kind == "file" and v:
             opts += [flag[0], v]
+        elif kind == "text" and v:
+            opts.append(f"{flag[0]}={v}")   # = 꼴이라야 '-'로 시작하는 값도 옵션으로 안 읽힌다
         elif kind == "words" and v:
             opts += [flag[0], *v.split()]
         elif kind == "repeat":
