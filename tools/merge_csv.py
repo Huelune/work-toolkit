@@ -19,12 +19,14 @@
   --test-once      파일명(test 칸)을 그 파일의 첫 줄에만 적음
   --empty 값       값이 하나도 없는 input·expect·output 칸에 넣을 값 (기본: 빈칸)
   --utest 폴더     파일명(확장자 제외)이 같은 .utest에서 뽑은 테스트 이름을 test 칸에 적음 (하위 폴더까지 찾음)
+  --sort-name      --utest로 찾은 테스트 이름 순으로 파일을 늘어놓음 (이름을 못 찾은 파일은 맨 뒤)
   --by-folder      입력폴더 바로 아래 폴더마다 따로 합쳐 <폴더명>.csv로 저장 (출력파일 자리는 저장 폴더)
 """
 import argparse
 import codecs
 import csv
 import io
+import re
 from collections import Counter
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -154,6 +156,11 @@ def utest_name(paths):
     return ("", ".utest에서 뽑은 이름이 확실하지 않음") if status else (name, "")
 
 
+def natural_key(text):
+    """숫자는 크기로 비교하는 정렬 기준 (T_2가 T_10보다 앞), 대소문자는 가리지 않음"""
+    return [int(t) if t.isdecimal() else t for t in re.split(r"(\d+)", text.lower())]
+
+
 def is_other_file(path: Path):
     """이미 있는데 이 도구의 결과가 아닌 파일 → 덮어쓰면 입력 데이터가 사라진다"""
     return path.exists() and not path.read_bytes().startswith((b"test,tc,", codecs.BOM_UTF8 + b"test,tc,"))
@@ -171,12 +178,16 @@ def main():
                     help="값이 하나도 없는 input·expect·output 칸에 넣을 값 (기본: 빈칸)")
     ap.add_argument("--utest", type=Path, metavar="폴더",
                     help="파일명이 같은 .utest에서 뽑은 테스트 이름을 test 칸에 적음 (하위 폴더까지 찾음)")
+    ap.add_argument("--sort-name", action="store_true",
+                    help="--utest로 찾은 테스트 이름 순으로 늘어놓음 (이름을 못 찾은 파일은 맨 뒤)")
     ap.add_argument("--by-folder", action="store_true",
                     help="입력폴더 바로 아래 폴더마다 따로 합쳐 <폴더명>.csv로 저장")
     args = ap.parse_args()
     in_dir = args.in_dir
     if args.utest and not args.utest.is_dir():
         ap.exit(2, "[오류] .utest 폴더를 찾을 수 없음 → 폴더를 다시 고르세요\n")
+    if args.sort_name and not args.utest:
+        ap.exit(2, "[오류] 테스트 이름 순으로 정렬하려면 .utest 폴더가 필요함 → 폴더를 고르세요\n")
     utests = find_utests(args.utest) if args.utest else {}
     if args.by_folder:
         out_dir = args.out or in_dir
@@ -193,7 +204,7 @@ def main():
         if is_other_file(out_path):
             skipped["저장할 이름의 파일이 결과 파일이 아님 → 옮기거나 이름을 바꾼 뒤 다시 실행"] += 1
             continue
-        result, n = [], 0
+        blocks, n = [], 0                 # blocks: (정렬 기준, 그 파일의 줄들)
         for path in sorted(folder.glob("*.csv")):
             if path.resolve() == out_path.resolve():
                 continue
@@ -202,6 +213,7 @@ def main():
             except ValueError as e:
                 skipped[str(e)] += 1
                 continue
+            name = ""
             if args.utest and rows:
                 name, reason = utest_name(utests.get(path.stem.lower()))
                 if name:
@@ -210,13 +222,16 @@ def main():
                         r[0] = r[0] and name      # --test-once로 비운 칸은 그대로
                 else:
                     unnamed[reason] += 1
-            result.extend(rows)
+            blocks.append(((not name, natural_key(name or path.stem)), rows))
             not_number += bad
             cut_cells += cut
             n += 1
         if args.by_folder and not n:
             skipped["테스트 CSV가 없는 폴더"] += 1
             continue
+        if args.sort_name:
+            blocks.sort(key=lambda b: b[0])
+        result = [r for _, rows in blocks for r in rows]
         with out_path.open("w", newline="", encoding=OUT_ENCODING) as f:
             w = csv.writer(f)
             w.writerow(OUT_HEADER + [f"{sig} 합" for _, sig in sum_signals])

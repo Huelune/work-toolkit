@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-from test_ct_tests import body, ct_file   # noqa: E402  가짜 CT 파일
+from test_ct_tests import body   # noqa: E402  가짜 CT 파일
 
 SAMPLE = (
     "x\nx\n"
@@ -136,6 +136,25 @@ class MergeCsvTest(unittest.TestCase):
             self.assertEqual(r.returncode, 2)
             self.assertIn("찾을 수 없음", r.stderr)
             self.assertNotIn("secret", r.stderr)
+
+    def test_sort_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            for stem, name in (("a", "T_10"), ("b", "t_2"), ("c", "T_1"), ("a0", None)):
+                (d / f"{stem}.csv").write_text(SAMPLE, encoding="cp949")
+                if name:
+                    (d / f"{stem}.utest").write_bytes(body(stem, name))
+            r = run(d, "--utest", str(d), "--sort-name", "--test-once", "--sum", "a")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            with (d / "result.csv").open(encoding="utf-8-sig", newline="") as f:
+                rows = list(csv.reader(f))[1:]
+            self.assertEqual([x[0] for x in rows if x[0]], ["T_1", "t_2", "T_10", "a0"])   # 이름 없는 파일은 맨 뒤
+            self.assertEqual([x[1] for x in rows], ["1", "2", "3"] * 4)                     # 파일 안의 순서는 그대로
+            self.assertEqual([x[6] for x in rows], ["4", "", ""] * 4)                       # 합계도 함께 옮겨짐
+
+            r = run(d, "--sort-name")
+            self.assertEqual(r.returncode, 2)
+            self.assertIn(".utest 폴더가 필요함", r.stderr)
 
     def test_by_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
