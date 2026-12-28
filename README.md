@@ -47,6 +47,7 @@ python tools/merge_csv.py CSV폴더
 python tools/merge_csv.py CSV폴더 --sum 신호    # 신호의 파일별 합계 칸 추가
 python tools/merge_csv.py CSV폴더 --test-once   # 파일명을 파일의 첫 줄에만 적기
 python tools/merge_csv.py CSV폴더 --empty -     # 값이 하나도 없는 칸에 - 넣기
+python tools/merge_csv.py CSV폴더 --utest utest폴더   # 파일명 대신 .utest의 테스트 이름 적기
 python tools/merge_csv.py 상위폴더 --by-folder  # 하위 폴더마다 따로 합쳐 <폴더명>.csv로
 ```
 

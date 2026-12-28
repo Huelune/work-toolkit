@@ -32,10 +32,11 @@ def fields(script, sub=None):
 
 class BuildArgsTest(unittest.TestCase):
     def test_merge_csv(self):
-        vals = ["D:/x ", True, False, " a  output:b ", " 값 없음 "]
+        vals = ["D:/x ", " D:/u ", True, False, " a  output:b ", " 값 없음 "]
         args = gui.build_args("merge_csv.py", fields("merge_csv.py"), vals, "T")
-        self.assertEqual(args, ["D:/x", "--by-folder", "--sum", "a", "--sum", "output:b", "--empty=값 없음"])
-        args = gui.build_args("merge_csv.py", fields("merge_csv.py"), vals[:4] + [""], "T")
+        self.assertEqual(args, ["D:/x", "--utest", "D:/u", "--by-folder", "--sum", "a", "--sum", "output:b", "--empty=값 없음"])
+        args = gui.build_args("merge_csv.py", fields("merge_csv.py"), ["D:/x", "", False, False, "", ""], "T")
+        self.assertEqual(args, ["D:/x"])
         self.assertNotIn("--empty", " ".join(args))                     # 비우면 빈칸 그대로
 
     def test_folder_diff_saves_report(self):
@@ -103,6 +104,7 @@ class OutputTest(unittest.TestCase):
         self.assertEqual(gui.status_of("읽음: 파일 1개\n완료 → result.csv\n", ""), "ok")
         self.assertEqual(gui.status_of("[건너뜀] DRM 암호화 파일: 1개\n", ""), "warn")
         self.assertEqual(gui.status_of("[생략] 엑셀 한 칸을 넘어 뺀 칸: 1칸\n", ""), "warn")
+        self.assertEqual(gui.status_of("[이름 없음] 이유: 1개\n", ""), "warn")
         self.assertEqual(gui.status_of("[실패] 너무 큼: 1개\n", ""), "error")
         self.assertEqual(gui.status_of("[읽기 오류]\n", ""), "error")
         self.assertEqual(gui.status_of("", "폴더를 찾을 수 없습니다\n"), "error")   # 도구가 멈추며 남긴 말
@@ -127,7 +129,7 @@ class OutputTest(unittest.TestCase):
     def test_run_merge_csv(self):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "case.csv").write_text(SAMPLE, encoding="utf-8")
-            args = gui.build_args("merge_csv.py", fields("merge_csv.py"), [tmp, False, False, "", "-"], "T")
+            args = gui.build_args("merge_csv.py", fields("merge_csv.py"), [tmp, "", False, False, "", "-"], "T")
             text = gui.summarize(*gui.run_tool("merge_csv.py", args))
             self.assertIn("읽음: 파일 1개, 1줄", text)
             self.assertTrue((Path(tmp) / "result.csv").exists())

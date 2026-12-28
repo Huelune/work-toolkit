@@ -10,6 +10,7 @@ python tools/merge_csv.py "D:\test\csv" reports/합본.csv  # 저장 위치 지�
 python tools/merge_csv.py "D:\test\csv" --sum a          # input의 a를 파일마다 더해 적기
 python tools/merge_csv.py "D:\test\csv" --sum a --sum output:b   # 여러 개, 다른 섹션은 섹션:신호
 python tools/merge_csv.py "D:\test\csv" --empty 없음     # 값이 하나도 없는 칸에 '없음' 넣기
+python tools/merge_csv.py "D:\test\csv" --utest "D:\test\utest"   # 파일명 대신 .utest의 테스트 이름 적기
 python tools/merge_csv.py "D:\test" --by-folder         # D:\test\A\*.csv → D:\test\A.csv, B → B.csv …
 ```
 
@@ -21,6 +22,15 @@ python tools/merge_csv.py "D:\test" --by-folder         # D:\test\A\*.csv → D:
 - 입력 폴더 바로 안의 CSV와 두 단계 이상 깊은 폴더는 읽지 않습니다.
 - 테스트 CSV가 하나도 없는 폴더는 파일을 만들지 않고 개수만 화면에 나옵니다.
 - 저장할 자리에 이 도구의 결과가 아닌 같은 이름의 파일(예: 입력 폴더의 `A.csv`)이 있으면 덮어쓰지 않고 그 폴더를 건너뜁니다. 지난번 결과는 덮어씁니다.
+
+## 파일명 대신 테스트 이름 적기 (`--utest 폴더`)
+
+CSV와 **파일명(확장자 제외)이 같은** `.utest`를 찾아, 그 안의 테스트 이름을 `test` 칸에 파일명 대신 적습니다. 도구 모음 창에서는 '.utest 폴더' 칸에서 고릅니다.
+
+- `.utest`는 하위 폴더까지 찾고, 파일명의 대소문자는 가리지 않습니다.
+- 다음이면 파일명을 그대로 적고, 화면에 이유별 개수가 `[이름 없음]`으로 나옵니다: 짝이 없음, 같은 파일명의 `.utest`가 둘 이상, 읽지 못하거나 CT 파일 형식이 아님, 뽑은 이름이 확실하지 않음([ct_tests](ct_tools.md)의 `확인 필요`).
+- `--by-folder`와 함께 써도 `.utest` 폴더 전체에서 찾습니다. 하위 폴더끼리 `.utest` 파일명이 겹치면 이름을 적지 않습니다.
+- 한글이 든 이름과 127자를 넘는 이름은 실제 파일로 확인하지 못했습니다.
 
 ## 입력 형식
 

@@ -4,7 +4,8 @@
 tools/ 안의 도구를 그대로 실행하고, 도구가 찍는 안내 문구를 창 아래에 보여 준다.
 도구를 더하려면 TOOLS에 한 항목을 넣는다. 칸 종류:
   dir    꼭 고를 폴더          path   꼭 고를 파일 또는 폴더    infile 꼭 고를 파일
-  file   고르면 붙는 파일 옵션  check  켜고 끄는 옵션           fixed  늘 붙는 하위 명령 (칸 없음)
+  file   고르면 붙는 파일 옵션  folder 고르면 붙는 폴더 옵션
+  check  켜고 끄는 옵션           fixed  늘 붙는 하위 명령 (칸 없음)
   outputs 바로 앞 칸(CT 테스트 파일)의 변수를 체크해 고르는 목록 → 임시 목록 파일로 넘긴다
   words  띄어 쓴 값을 옵션 하나 뒤에 모두 (-x a b)
   repeat 띄어 쓴 값마다 옵션을 하나씩 (--sum a --sum b)
@@ -46,6 +47,7 @@ TOOLS = [  # (이름, 스크립트, 설명, 칸들)
     ("테스트 CSV 합치기", "merge_csv.py",
      "폴더 안의 테스트 CSV를 테스트 케이스 1개당 1줄인 result.csv 하나로 합칩니다.",
      [("dir", "CSV 폴더"),
+      ("folder", ".utest 폴더", "--utest", "선택. 파일명이 같은 .utest의 테스트 이름을 파일명 대신 적음"),
       ("check", "하위 폴더마다 따로 합치기 (<폴더명>.csv)", "--by-folder"),
       ("check", "파일명을 파일의 첫 줄에만 적기", "--test-once"),
       ("repeat", "합계를 낼 신호", "--sum", "선택. 띄어 써서 여러 개, 다른 섹션은 output:b"),
@@ -64,7 +66,7 @@ TOOLS = [  # (이름, 스크립트, 설명, 칸들)
      "원본은 그대로 둡니다.",
      [("fixed", "keep"), ("infile", "테스트 파일"), ("outputs", "남길 변수")]),
 ]
-BROWSE = {"dir": [("찾기…", "dir")], "file": [("찾기…", "file")], "infile": [("찾기…", "file")],
+BROWSE = {"dir": [("찾기…", "dir")], "folder": [("찾기…", "dir")], "file": [("찾기…", "file")], "infile": [("찾기…", "file")],
           "path": [("파일…", "file"), ("폴더…", "dir")]}
 
 
@@ -119,7 +121,7 @@ def build_args(script, fields, values, stamp):
             if not v:
                 raise ValueError(f"[입력] {label}: 비어 있음 → 찾기 버튼으로 고르세요")
             args.append(v)
-        elif kind == "file" and v:
+        elif kind in ("file", "folder") and v:
             opts += [flag[0], v]
         elif kind == "text" and v:
             opts.append(f"{flag[0]}={v}")   # = 꼴이라야 '-'로 시작하는 값도 옵션으로 안 읽힌다
@@ -187,7 +189,7 @@ def status_of(out, err):
     """도구 출력 → 'ok' / 'warn'(건너뛴 것 있음) / 'error'"""
     if err.strip() or "오류]" in out or "[실패]" in out or out.lstrip("\f").startswith("오류:"):  # 끝은 CT 도구 형식
         return "error"
-    return "warn" if any(t in out for t in ("[건너뜀]", "[합계 제외]", "[생략]")) else "ok"
+    return "warn" if any(t in out for t in ("[건너뜀]", "[합계 제외]", "[생략]", "[이름 없음]")) else "ok"
 
 
 def build(root):

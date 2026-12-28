@@ -18,6 +18,7 @@
   --sum output:a   다른 섹션은 '섹션:신호'
   --test-once      파일명(test 칸)을 그 파일의 첫 줄에만 적음
   --empty 값       값이 하나도 없는 input·expect·output 칸에 넣을 값 (기본: 빈칸)
+  --utest 폴더     파일명(확장자 제외)이 같은 .utest에서 뽑은 테스트 이름을 test 칸에 적음 (하위 폴더까지 찾음)
   --by-folder      입력폴더 바로 아래 폴더마다 따로 합쳐 <폴더명>.csv로 저장 (출력파일 자리는 저장 폴더)
 """
 import argparse
@@ -27,6 +28,8 @@ import io
 from collections import Counter
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+
+import ct_tests
 
 HEADER_ROW = 2                        # 0부터 셈 → 3번째 줄
 OUT_SECTIONS = ["input", "expect", "output"]    # result에 넣을 섹션 순서 (toutput 추가 가능)
@@ -124,6 +127,33 @@ def parse_file(path: Path, sum_signals=(), test_once=False, empty=""):
     return out, bad, cut
 
 
+def find_utests(folder: Path):
+    """→ {파일명(확장자 제외, 소문자): [.utest 경로들]}"""
+    found = {}
+    for p in folder.rglob("*"):
+        if p.suffix.lower() == ".utest" and p.is_file():
+            found.setdefault(p.stem.lower(), []).append(p)
+    return found
+
+
+def utest_name(paths):
+    """파일명이 같은 .utest들 → (테스트 이름, 이름을 못 쓰는 이유). 둘 중 하나는 빈 글"""
+    if not paths:
+        return "", "파일명이 같은 .utest 없음"
+    if len(paths) > 1:
+        return "", "파일명이 같은 .utest가 둘 이상"
+    try:
+        if paths[0].stat().st_size > ct_tests.MAX_BYTES:
+            return "", ".utest가 너무 큼"
+        data = paths[0].read_bytes()
+    except OSError:
+        return "", ".utest를 읽지 못함"
+    if not ct_tests.is_ct(data):
+        return "", ".utest가 CT 테스트 파일 형식이 아님"
+    name, status, *_ = ct_tests.test_name(data, paths[0].stem)
+    return ("", ".utest에서 뽑은 이름이 확실하지 않음") if status else (name, "")
+
+
 def is_other_file(path: Path):
     """이미 있는데 이 도구의 결과가 아닌 파일 → 덮어쓰면 입력 데이터가 사라진다"""
     return path.exists() and not path.read_bytes().startswith((b"test,tc,", codecs.BOM_UTF8 + b"test,tc,"))
@@ -139,10 +169,15 @@ def main():
     ap.add_argument("--test-once", action="store_true", help="파일명(test 칸)을 그 파일의 첫 줄에만 적음")
     ap.add_argument("--empty", default="", metavar="값",
                     help="값이 하나도 없는 input·expect·output 칸에 넣을 값 (기본: 빈칸)")
+    ap.add_argument("--utest", type=Path, metavar="폴더",
+                    help="파일명이 같은 .utest에서 뽑은 테스트 이름을 test 칸에 적음 (하위 폴더까지 찾음)")
     ap.add_argument("--by-folder", action="store_true",
                     help="입력폴더 바로 아래 폴더마다 따로 합쳐 <폴더명>.csv로 저장")
     args = ap.parse_args()
     in_dir = args.in_dir
+    if args.utest and not args.utest.is_dir():
+        ap.exit(2, "[오류] .utest 폴더를 찾을 수 없음 → 폴더를 다시 고르세요\n")
+    utests = find_utests(args.utest) if args.utest else {}
     if args.by_folder:
         out_dir = args.out or in_dir
         jobs = [(d, out_dir / f"{d.name}.csv") for d in sorted(in_dir.iterdir()) if d.is_dir()]
@@ -153,6 +188,7 @@ def main():
 
     # 화면에는 개수와 이유만 찍는다 (파일·폴더 이름과 경로는 찍지 않음)
     read, lines, written, skipped, not_number, cut_cells = 0, 0, [], Counter(), 0, 0
+    named, unnamed = 0, Counter()
     for folder, out_path in jobs:
         if is_other_file(out_path):
             skipped["저장할 이름의 파일이 결과 파일이 아님 → 옮기거나 이름을 바꾼 뒤 다시 실행"] += 1
@@ -166,6 +202,14 @@ def main():
             except ValueError as e:
                 skipped[str(e)] += 1
                 continue
+            if args.utest and rows:
+                name, reason = utest_name(utests.get(path.stem.lower()))
+                if name:
+                    named += 1
+                    for r in rows:
+                        r[0] = r[0] and name      # --test-once로 비운 칸은 그대로
+                else:
+                    unnamed[reason] += 1
             result.extend(rows)
             not_number += bad
             cut_cells += cut
@@ -183,6 +227,10 @@ def main():
     print(f"읽음: 파일 {read}개, {lines}줄")
     for reason, n in skipped.items():
         print(f"[건너뜀] {reason}: {n}개")
+    if args.utest:
+        print(f"테스트 이름을 적음: 파일 {named}개")
+    for reason, n in unnamed.items():
+        print(f"[이름 없음] {reason} → 파일명을 그대로 적음: {n}개")
     if not_number:
         print(f"[합계 제외] 숫자가 아닌 값: {not_number}개")
     if cut_cells:

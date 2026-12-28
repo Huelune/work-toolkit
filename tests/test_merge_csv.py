@@ -8,6 +8,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
+from test_ct_tests import body, ct_file   # noqa: E402  가짜 CT 파일
+
 SAMPLE = (
     "x\nx\n"
     ",<input>,a,b,<expect>,a,<output>,a,x\n"
@@ -106,6 +108,34 @@ class MergeCsvTest(unittest.TestCase):
             self.assertTrue(big.endswith(f"\n… 엑셀 한 칸에 다 안 들어가 {n - kept}개 생략"), big[-60:])
             self.assertEqual(rows[1][5], "o : 7")                     # 같은 줄의 다른 칸은 그대로
             self.assertEqual(rows[2], ["case", "2", "small", "s0 : 1", "", ""])
+
+    def test_utest_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d, u = Path(tmp) / "secret_csv", Path(tmp) / "secret_utest"
+            (u / "sub").mkdir(parents=True)
+            d.mkdir()
+            for name in ("a", "none", "dup", "guess", "bad"):
+                (d / f"secret_{name}.csv").write_text(SAMPLE, encoding="cp949")
+            (u / "sub" / "SECRET_A.utest").write_bytes(body("SECRET_A", "secret_이름"))   # 하위 폴더, 대소문자 다름
+            (u / "secret_a.txt").write_text("x")                                         # 다른 확장자는 안 봄
+            for folder in (u, u / "sub"):
+                (folder / "secret_dup.utest").write_bytes(body("secret_dup", "secret_x"))
+            (u / "secret_guess.utest").write_bytes(body("secret_old", "secret_y"))
+            (u / "secret_bad.utest").write_bytes(b"")
+            r = run(d, "--utest", str(u), "--test-once")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn("secret", (r.stdout + r.stderr).lower())
+            self.assertIn("테스트 이름을 적음: 파일 1개", r.stdout)
+            self.assertEqual(r.stdout.count("[이름 없음]"), 4)
+            with (d / "result.csv").open(encoding="utf-8-sig", newline="") as f:
+                tests = [row[0] for row in csv.reader(f)][1:]
+            self.assertEqual(tests[:3], ["secret_이름", "", ""])
+            self.assertEqual([t for t in tests[3:] if t], ["secret_bad", "secret_dup", "secret_guess", "secret_none"])
+
+            r = run(d, "--utest", str(u / "secret_missing"))
+            self.assertEqual(r.returncode, 2)
+            self.assertIn("찾을 수 없음", r.stderr)
+            self.assertNotIn("secret", r.stderr)
 
     def test_by_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
